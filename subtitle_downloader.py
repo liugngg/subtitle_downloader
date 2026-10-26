@@ -108,6 +108,8 @@ class SubtitleDownloaderFrame(ttk.Window):
             chk.grid(row=0, column=i, padx=10, sticky="w")
             self.option_chks[text] = chk
         self.option_chks["番号"].configure(command=self._update_option_states)
+        self.option_chks["自译"].configure(command=lambda: self._handle_subtitle_mutual_exclusive("自译"))
+        self.option_chks["中字"].configure(command=lambda: self._handle_subtitle_mutual_exclusive("中字"))
         self._update_option_states()
 
         # 3. 保存目录行
@@ -173,6 +175,13 @@ class SubtitleDownloaderFrame(ttk.Window):
         self.theme_lbl = ttk.Label(status_bar_frame, text="双击更改主题", bootstyle="inverse-warning", cursor="hand2")
         self.theme_lbl.pack(side=RIGHT, padx=5)
         self.theme_lbl.bind("<Double-Button-1>", self.on_change_theme)
+
+    def _handle_subtitle_mutual_exclusive(self, checked_option):
+        """自译和中字互斥：选中一个时自动取消另一个"""
+        if checked_option == "自译" and self.is_translate_var.get():
+            self.is_cn_var.set(False)
+        elif checked_option == "中字" and self.is_cn_var.get():
+            self.is_translate_var.set(False)
 
     def _update_option_states(self):
         """番号选中时启用 4K/LTX、禁用增强类；反之亦然"""
