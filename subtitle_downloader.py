@@ -52,7 +52,7 @@ class SubtitleDownloaderFrame(ttk.Window):
         self.is_translate_var = ttk.BooleanVar(value=False)
         self.is_lada_var = ttk.BooleanVar(value=True)
         self.is_enhance_var = ttk.BooleanVar(value=False)
-        self.is_leaked_var = ttk.BooleanVar(value=False)
+        self.is_4Kenhance_var = ttk.BooleanVar(value=False)
         self.is_cn_var = ttk.BooleanVar(value=True)
 
         self.search_results_data = []
@@ -94,18 +94,21 @@ class SubtitleDownloaderFrame(ttk.Window):
         
         options = [
             ("番号", self.is_av_var),
+            ("【增强】", self.is_enhance_var),
+            ("【4K增强】", self.is_4Kenhance_var),
             ("4K", self.is_4k_var),
-            ("LADA", self.is_lada_var),
-            ("增强", self.is_enhance_var),
-            ("流出", self.is_leaked_var),
+            ("LTX", self.is_lada_var),
             ("自译", self.is_translate_var),
             ("中字", self.is_cn_var),
         ]
         
+        self.option_chks = {}
         for i, (text, var) in enumerate(options):
             chk = ttk.Checkbutton(check_frame, text=text, variable=var, bootstyle="info-round-toggle")
-            # chk.pack(side=RIGHT, padx=10)
             chk.grid(row=0, column=i, padx=10, sticky="w")
+            self.option_chks[text] = chk
+        self.option_chks["番号"].configure(command=self._update_option_states)
+        self._update_option_states()
 
         # 3. 保存目录行
         save_frame = ttk.Frame(dir_group)
@@ -171,6 +174,16 @@ class SubtitleDownloaderFrame(ttk.Window):
         self.theme_lbl.pack(side=RIGHT, padx=5)
         self.theme_lbl.bind("<Double-Button-1>", self.on_change_theme)
 
+    def _update_option_states(self):
+        """番号选中时启用 4K/LTX、禁用增强类；反之亦然"""
+        is_av = self.is_av_var.get()
+        av_only = ("4K", "LTX")
+        non_av_only = ("【增强】", "【4K增强】")
+        for text in av_only:
+            self.option_chks[text].configure(state=NORMAL if is_av else DISABLED)
+        for text in non_av_only:
+            self.option_chks[text].configure(state=DISABLED if is_av else NORMAL)
+
     def _center_window(self):
         """窗口居中显示"""
         self.update_idletasks()
@@ -228,15 +241,17 @@ class SubtitleDownloaderFrame(ttk.Window):
         
         if not self.is_av_var.get() or not sn:
             new_folder = re.sub(r'[\\/:*?"<>|]', '', new_folder)
+            if self.is_4Kenhance_var.get():
+                new_folder = f"【4K增强】 {new_folder }"
+            elif self.is_enhance_var.get():
+                new_folder = f"【增强】 {new_folder }"
         else:
             extend = ''
-            if self.is_4k_var.get(): extend += '4K'
-            if self.is_lada_var.get(): extend += 'La'
-            if self.is_leaked_var.get(): extend += 'L'
-            if self.is_enhance_var.get(): extend += 'E'
-            if self.is_translate_var.get(): extend += 'Z'
-            elif self.is_cn_var.get(): extend += 'C'
-            new_folder = f"{sn}-{extend} {name_part}" if name_part else f"{sn}-{extend}"
+            if self.is_4k_var.get(): extend += '-4K'
+            if self.is_lada_var.get(): extend += '-LTX'
+            if self.is_translate_var.get(): extend += '-Z'
+            elif self.is_cn_var.get(): extend += '-C'
+            new_folder = f"{sn}{extend} {name_part}" if name_part else f"{sn}{extend}"
 
         if new_folder:
             try:
