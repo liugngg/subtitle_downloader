@@ -12,6 +12,8 @@ import ttkbootstrap as ttk
 from tkinter.constants import *
 from tkinter import filedialog, messagebox
 
+from javbus import JavBusClient, JavBusError
+
 try:
     import win32com.client
     HAS_WIN32COM = True
@@ -61,6 +63,12 @@ class SubtitleDownloaderFrame(ttk.Window):
         
         self.status_left_var = ttk.StringVar(value="准备就绪")
         self.status_right_var = ttk.StringVar(value="双击置顶窗口")
+        self.javbus_status_var = ttk.StringVar()
+        self._javbus_client = JavBusClient()
+        self._javbus_request = None
+        self.name_var.trace_add("write", self._invalidate_javbus_lookup)
+        self.is_av_var.trace_add("write", self._invalidate_javbus_lookup)
+        self.protocol("WM_DELETE_WINDOW", self._close_window)
 
         # ------------------ 2. 初始化界面 ------------------
         self._init_ui()
@@ -175,6 +183,7 @@ class SubtitleDownloaderFrame(ttk.Window):
         self.theme_lbl = ttk.Label(status_bar_frame, text="双击更改主题", bootstyle="inverse-warning", cursor="hand2")
         self.theme_lbl.pack(side=RIGHT, padx=5)
         self.theme_lbl.bind("<Double-Button-1>", self.on_change_theme)
+        ttk.Label(status_bar_frame, textvariable=self.javbus_status_var, bootstyle="secondary").pack(side=RIGHT, padx=5)
 
     def _handle_subtitle_mutual_exclusive(self, checked_option):
         """自译和中字互斥：选中一个时自动取消另一个"""
@@ -324,6 +333,7 @@ class SubtitleDownloaderFrame(ttk.Window):
             self.dir_var.set(dialog)
 
     def on_search(self, event=None):
+        self._invalidate_javbus_lookup()
         name = self.name_var.get().strip()
         if not name:
             messagebox.showinfo("提示", "请输入要查询的字幕名称！")
@@ -336,10 +346,13 @@ class SubtitleDownloaderFrame(ttk.Window):
             self.tree.delete(item)
         self.search_results_data = []
 
-        if self.is_av_var.get():
-            sn, _ = self._match_av(name)
-            if sn:
-                name = sn
+        number = self._match_av(name)[0] if self.is_av_var.get() else None
+        if number:
+            name = number
+            request = threading.Event()
+            self._javbus_request = request
+            self.javbus_status_var.set("JavBus：正在查询…")
+            threading.Thread(target=self._javbus_lookup_thread, args=(request, number), daemon=True).start()
 
         self.status_left_var.set(f"正在查询 '{name}'...")
         threading.Thread(target=self._search_thread, args=(name,), daemon=True).start()
@@ -349,6 +362,45 @@ class SubtitleDownloaderFrame(ttk.Window):
             subprocess.run(search_in_everything, shell=True)
         except:
             pass
+
+    def _invalidate_javbus_lookup(self, *_trace_args):
+        if self._javbus_request is not None:
+            self._javbus_request.set()
+        self._javbus_request = None
+        self.javbus_status_var.set("")
+
+    def _close_window(self):
+        self._invalidate_javbus_lookup()
+        self.destroy()
+
+    def _javbus_lookup_thread(self, request, number):
+        def notify(status):
+            if not request.is_set():
+                self.after(0, self._show_javbus_status, request, status)
+
+        movie_name = None
+        try:
+            movie_name = self._javbus_client.lookup_movie(number, request, notify)
+        except JavBusError as error:
+            status = str(error)
+        except requests.RequestException:
+            status = "查询失败，请检查代理或网站连接"
+        else:
+            status = "已补全片名"
+        if not request.is_set():
+            self.after(0, self._finish_javbus_lookup, request, movie_name, status)
+
+    def _show_javbus_status(self, request, status):
+        if request is self._javbus_request:
+            self.javbus_status_var.set(f"JavBus：{status}")
+
+    def _finish_javbus_lookup(self, request, movie_name, status):
+        if request is not self._javbus_request:
+            return
+        self._javbus_request = None
+        if movie_name is not None:
+            self.name_var.set(movie_name)
+        self.javbus_status_var.set(f"JavBus：{status}")
 
     def _search_thread(self, name):
         api_url = f"http://api-shoulei-ssl.xunlei.com/oracle/subtitle?name={quote(name)}"
