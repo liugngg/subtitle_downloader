@@ -25,6 +25,21 @@ def _number_key(number):
     return re.sub(r"[-_\s]", "", number).upper()
 
 
+def _clean_title(title, actors):
+    if actors:
+        names = "|".join(re.escape(actor) for actor in sorted(actors, key=len, reverse=True))
+        title = re.sub(names, "", title, flags=re.IGNORECASE).strip()
+
+    filtered = "".join(
+        character for character in title
+        if "A" <= character <= "Z" or "a" <= character <= "z"
+        or character == "〇" or unicode_name(character, "").startswith(
+            ("CJK UNIFIED IDEOGRAPH-", "CJK COMPATIBILITY IDEOGRAPH-")
+        )
+    )
+    return filtered[:25] if len(filtered) >= 5 else title[:5]
+
+
 def _parse_movie(html, number):
     soup = BeautifulSoup(html, "html.parser")
     movie_info = soup.select_one(DETAIL_SELECTOR)
@@ -44,14 +59,6 @@ def _parse_movie(html, number):
     if heading is None:
         raise JavBusError("未找到影片名称")
 
-    title = heading.get_text(" ", strip=True)
-    clean_title = "".join(
-        character for character in title
-        if character == "〇" or unicode_name(character, "").startswith(
-            ("CJK UNIFIED IDEOGRAPH-", "CJK COMPATIBILITY IDEOGRAPH-")
-        )
-    )[:25]
-
     actors = []
     for actor_link in soup.select("a.avatar-box[href], .star-name a[href]"):
         if not urlsplit(actor_link["href"]).path.startswith("/star/"):
@@ -59,12 +66,11 @@ def _parse_movie(html, number):
         actor = actor_link.get_text().strip()
         if actor and actor not in actors:
             actors.append(actor)
-        if len(actors) == 2:
-            break
 
+    clean_title = _clean_title(heading.get_text(" ", strip=True), actors)
     if not clean_title and not actors:
         raise JavBusError("没有可回填的片名或演员")
-    return " ".join(part for part in (number, clean_title, *actors) if part)
+    return " ".join(part for part in (number, clean_title, *actors[:2]) if part)
 
 
 class JavBusClient:
