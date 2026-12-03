@@ -28,7 +28,8 @@ def _number_key(number):
 def _clean_title(title, actors):
     if actors:
         names = "|".join(re.escape(actor) for actor in sorted(actors, key=len, reverse=True))
-        title = re.sub(names, "", title, flags=re.IGNORECASE).strip()
+        title = re.sub(names, "", title, flags=re.IGNORECASE)
+    title = re.sub(r"^(?:[A-Za-z]+\s*)+", "", title.strip())
 
     filtered = "".join(
         character for character in title
