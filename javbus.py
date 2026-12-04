@@ -1,7 +1,7 @@
 import re
 from threading import Lock
 from time import monotonic
-from unicodedata import name as unicode_name
+from unicodedata import category, name as unicode_name
 from urllib.parse import quote, urljoin, urlsplit
 
 import requests
@@ -15,6 +15,7 @@ VERIFY_PATH = "/doc/driver-verify"
 REQUEST_TIMEOUT = (3, 8)
 DETAIL_SELECTOR = ".movie .info"
 VERIFICATION_TIMEOUT = 180
+ENGLISH_LETTERS = r"A-Za-zＡ-Ｚａ-ｚ"
 
 
 class JavBusError(Exception):
@@ -29,15 +30,22 @@ def _clean_title(title, actors):
     if actors:
         names = "|".join(re.escape(actor) for actor in sorted(actors, key=len, reverse=True))
         title = re.sub(names, "", title, flags=re.IGNORECASE)
-    title = re.sub(r"^(?:[A-Za-z]+\s*)+", "", title.strip())
+    for index, character in enumerate(title):
+        if not (character.isspace() or category(character).startswith("P")
+                or re.fullmatch(f"[{ENGLISH_LETTERS}]", character)):
+            title = title[index:].rstrip()
+            break
+    else:
+        return ""
 
     filtered = "".join(
         character for character in title
-        if "A" <= character <= "Z" or "a" <= character <= "z"
+        if re.fullmatch(f"[{ENGLISH_LETTERS}]", character)
         or character == "〇" or unicode_name(character, "").startswith(
             ("CJK UNIFIED IDEOGRAPH-", "CJK COMPATIBILITY IDEOGRAPH-")
         )
     )
+    filtered = re.sub(f"^[{ENGLISH_LETTERS}]+", "", filtered)
     return filtered[:25] if len(filtered) >= 5 else title[:5]
 
 
@@ -68,7 +76,10 @@ def _parse_movie(html, number):
         if actor and actor not in actors:
             actors.append(actor)
 
-    clean_title = _clean_title(heading.get_text(" ", strip=True), actors)
+    title = heading.get_text(" ", strip=True)
+    number_pattern = r"[-_\s]*".join(map(re.escape, _number_key(number)))
+    title = re.sub(rf"^{number_pattern}(?!\d)", "", title, count=1, flags=re.IGNORECASE)
+    clean_title = _clean_title(title, actors)
     if not clean_title and not actors:
         raise JavBusError("没有可回填的片名或演员")
     return " ".join(part for part in (number, clean_title, *actors[:2]) if part)
